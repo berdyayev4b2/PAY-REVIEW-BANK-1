@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "cAEJkgGOaXa-0G3Jd9r6i"
+uri = "file://artifacts/mobile/assets/images/icon.png"
+type = "image"
+title = "payreview banking app icon"

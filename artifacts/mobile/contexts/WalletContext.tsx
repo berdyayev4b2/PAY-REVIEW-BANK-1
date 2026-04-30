@@ -1,0 +1,265 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+export type TransactionType = "send" | "receive" | "topup" | "bill";
+
+export interface Transaction {
+  id: string;
+  type: TransactionType;
+  amount: number;
+  counterparty: string;
+  note?: string;
+  category?: string;
+  createdAt: string;
+}
+
+export interface Contact {
+  id: string;
+  name: string;
+  handle: string;
+  initials: string;
+  color: string;
+}
+
+const STORAGE_KEY = "payreview.wallet.v1";
+const ONBOARDING_KEY = "payreview.onboarded.v1";
+
+const SEED_BALANCE = 24_530_45;
+
+const SEED_TRANSACTIONS: Transaction[] = [
+  {
+    id: "tx-seed-1",
+    type: "send",
+    amount: -125_000,
+    counterparty: "Mark Anderson",
+    note: "Office lease — May",
+    category: "Transfer",
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 4).toISOString(),
+  },
+  {
+    id: "tx-seed-2",
+    type: "receive",
+    amount: 250_000,
+    counterparty: "Acme Corp Payroll",
+    note: "Salary deposit",
+    category: "Income",
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 26).toISOString(),
+  },
+  {
+    id: "tx-seed-3",
+    type: "bill",
+    amount: -5_000,
+    counterparty: "Verizon Wireless",
+    note: "Mobile recharge",
+    category: "Bills",
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 50).toISOString(),
+  },
+  {
+    id: "tx-seed-4",
+    type: "send",
+    amount: -42_75,
+    counterparty: "Sara Chen",
+    note: "Dinner split",
+    category: "Friends",
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 78).toISOString(),
+  },
+  {
+    id: "tx-seed-5",
+    type: "receive",
+    amount: 18_50,
+    counterparty: "Daniel Park",
+    note: "Coffee refund",
+    category: "Friends",
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 96).toISOString(),
+  },
+];
+
+export const CONTACTS: Contact[] = [
+  { id: "c1", name: "Mark Anderson", handle: "@markand", initials: "MA", color: "#2a7fff" },
+  { id: "c2", name: "Sara Chen", handle: "@sarachen", initials: "SC", color: "#f5b800" },
+  { id: "c3", name: "Daniel Park", handle: "@dpark", initials: "DP", color: "#34d399" },
+  { id: "c4", name: "Priya Shah", handle: "@priya", initials: "PS", color: "#a78bfa" },
+  { id: "c5", name: "Jordan Lee", handle: "@jlee", initials: "JL", color: "#f472b6" },
+  { id: "c6", name: "Alex Romero", handle: "@aromero", initials: "AR", color: "#fb923c" },
+  { id: "c7", name: "Emma Wilson", handle: "@emmaw", initials: "EW", color: "#22d3ee" },
+  { id: "c8", name: "Liam Patel", handle: "@liampatel", initials: "LP", color: "#f87171" },
+];
+
+interface WalletState {
+  balance: number;
+  transactions: Transaction[];
+  hydrated: boolean;
+}
+
+interface WalletContextValue extends WalletState {
+  addFunds: (amount: number, note?: string) => void;
+  sendMoney: (contact: Contact, amount: number, note?: string) => void;
+  requestMoney: (contact: Contact, amount: number, note?: string) => void;
+  payBill: (biller: string, amount: number) => void;
+  clear: () => Promise<void>;
+  getTransaction: (id: string) => Transaction | undefined;
+}
+
+const WalletContext = createContext<WalletContextValue | undefined>(undefined);
+
+function makeId(): string {
+  return Date.now().toString() + Math.random().toString(36).slice(2, 9);
+}
+
+export function WalletProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<WalletState>({
+    balance: SEED_BALANCE,
+    transactions: SEED_TRANSACTIONS,
+    hydrated: false,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        if (raw && !cancelled) {
+          const parsed = JSON.parse(raw) as Omit<WalletState, "hydrated">;
+          setState({
+            balance: parsed.balance ?? SEED_BALANCE,
+            transactions: parsed.transactions ?? SEED_TRANSACTIONS,
+            hydrated: true,
+          });
+          return;
+        }
+      } catch {
+        // fall through to seed
+      }
+      if (!cancelled) {
+        setState((s) => ({ ...s, hydrated: true }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!state.hydrated) return;
+    AsyncStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        balance: state.balance,
+        transactions: state.transactions,
+      }),
+    ).catch(() => {});
+  }, [state.balance, state.transactions, state.hydrated]);
+
+  const pushTransaction = useCallback(
+    (delta: number, tx: Omit<Transaction, "id" | "createdAt">) => {
+      setState((prev) => ({
+        ...prev,
+        balance: prev.balance + delta,
+        transactions: [
+          {
+            ...tx,
+            id: makeId(),
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.transactions,
+        ],
+      }));
+    },
+    [],
+  );
+
+  const addFunds = useCallback<WalletContextValue["addFunds"]>(
+    (amount, note) => {
+      pushTransaction(amount, {
+        type: "topup",
+        amount,
+        counterparty: "Stripe top-up",
+        note: note ?? "Card deposit",
+        category: "Top-up",
+      });
+    },
+    [pushTransaction],
+  );
+
+  const sendMoney = useCallback<WalletContextValue["sendMoney"]>(
+    (contact, amount, note) => {
+      pushTransaction(-amount, {
+        type: "send",
+        amount: -amount,
+        counterparty: contact.name,
+        note,
+        category: "Transfer",
+      });
+    },
+    [pushTransaction],
+  );
+
+  const requestMoney = useCallback<WalletContextValue["requestMoney"]>(
+    (contact, amount, note) => {
+      pushTransaction(amount, {
+        type: "receive",
+        amount,
+        counterparty: contact.name,
+        note: note ?? "Payment request",
+        category: "Friends",
+      });
+    },
+    [pushTransaction],
+  );
+
+  const payBill = useCallback<WalletContextValue["payBill"]>(
+    (biller, amount) => {
+      pushTransaction(-amount, {
+        type: "bill",
+        amount: -amount,
+        counterparty: biller,
+        category: "Bills",
+      });
+    },
+    [pushTransaction],
+  );
+
+  const clear = useCallback(async () => {
+    await AsyncStorage.multiRemove([STORAGE_KEY, ONBOARDING_KEY]);
+    setState({
+      balance: SEED_BALANCE,
+      transactions: SEED_TRANSACTIONS,
+      hydrated: true,
+    });
+  }, []);
+
+  const getTransaction = useCallback(
+    (id: string) => state.transactions.find((t) => t.id === id),
+    [state.transactions],
+  );
+
+  const value = useMemo<WalletContextValue>(
+    () => ({
+      ...state,
+      addFunds,
+      sendMoney,
+      requestMoney,
+      payBill,
+      clear,
+      getTransaction,
+    }),
+    [state, addFunds, sendMoney, requestMoney, payBill, clear, getTransaction],
+  );
+
+  return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;
+}
+
+export function useWallet(): WalletContextValue {
+  const ctx = useContext(WalletContext);
+  if (!ctx) throw new Error("useWallet must be used within WalletProvider");
+  return ctx;
+}
+
+export const ONBOARDING_STORAGE_KEY = ONBOARDING_KEY;

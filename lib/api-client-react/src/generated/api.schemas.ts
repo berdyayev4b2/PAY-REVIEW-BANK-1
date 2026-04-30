@@ -8,3 +8,24 @@
 export interface HealthStatus {
   status: string;
 }
+
+export interface CheckoutRequest {
+  /**
+   * Amount in cents (e.g. 5000 for $50.00)
+   * @minimum 50
+   */
+  amount: number;
+  /** Optional deep link the success/cancel page should redirect to. */
+  returnUrl?: string;
+}
+
+export interface CheckoutResponse {
+  url: string;
+  sessionId: string;
+}
+
+export interface SessionStatus {
+  paid: boolean;
+  /** Amount in cents */
+  amount: number;
+}

@@ -14,3 +14,39 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * Creates a Stripe Checkout Session and returns the URL the client should open.
+ * @summary Create a Stripe Checkout Session for adding funds
+ */
+export const createCheckoutSessionBodyAmountMin = 50;
+
+export const CreateCheckoutSessionBody = zod.object({
+  amount: zod
+    .number()
+    .min(createCheckoutSessionBodyAmountMin)
+    .describe("Amount in cents (e.g. 5000 for $50.00)"),
+  returnUrl: zod
+    .string()
+    .optional()
+    .describe(
+      "Optional deep link the success\/cancel page should redirect to.",
+    ),
+});
+
+export const CreateCheckoutSessionResponse = zod.object({
+  url: zod.string(),
+  sessionId: zod.string(),
+});
+
+/**
+ * @summary Get the payment status of a Checkout Session
+ */
+export const GetCheckoutSessionParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetCheckoutSessionResponse = zod.object({
+  paid: zod.boolean(),
+  amount: zod.number().describe("Amount in cents"),
+});

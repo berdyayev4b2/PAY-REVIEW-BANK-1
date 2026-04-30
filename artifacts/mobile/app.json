@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "Pay Review",
-    "slug": "mobile",
+    "name": "Pay Review Banking",
+    "slug": "payreviewbanking",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "mobile",
+    "scheme": "payreviewbanking",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
@@ -14,9 +14,12 @@
       "backgroundColor": "#050b1f"
     },
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false,
+      "bundleIdentifier": "com.payreviewbanking.app"
     },
-    "android": {},
+    "android": {
+      "package": "com.payreviewbanking.app"
+    },
     "web": {
       "favicon": "./assets/images/icon.png"
     },

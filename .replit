@@ -26,3 +26,8 @@ externalPort = 8080
 [[ports]]
 localPort = 8081
 externalPort = 80
+
+[userenv]
+
+[userenv.shared]
+EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY = "pk_test_51TRYFrHyUvVxuuYrQAPHWq87jCbVfHnlqrxiMiIpJCQSkLKgkXub45oGBRh8vnkJIacf78p5nr3nxoReOtkpu29t00Ob1dIM8g"

@@ -16,6 +16,8 @@ const ICON_FOR: Record<Transaction["type"], keyof typeof Feather.glyphMap> = {
   receive: "arrow-down-left",
   topup: "plus",
   bill: "file-text",
+  bitcoin: "zap",
+  loan: "dollar-sign",
 };
 
 export function TransactionRow({ tx }: Props) {

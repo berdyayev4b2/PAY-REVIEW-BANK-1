@@ -9,12 +9,14 @@ import { useWallet } from "@/contexts/WalletContext";
 import { formatCurrency, formatFullDate } from "@/lib/format";
 import { useColors } from "@/hooks/useColors";
 
-const ICON_FOR = {
+const ICON_FOR: Record<import("@/contexts/WalletContext").Transaction["type"], keyof typeof Feather.glyphMap> = {
   send: "arrow-up-right",
   receive: "arrow-down-left",
   topup: "plus",
   bill: "file-text",
-} as const;
+  bitcoin: "zap",
+  loan: "dollar-sign",
+};
 
 export default function TransactionDetail() {
   const colors = useColors();

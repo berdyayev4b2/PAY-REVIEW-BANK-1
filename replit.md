@@ -1,62 +1,77 @@
-# Pay Review Secure Banking — Mobile Wallet
+# Pay Review Secure Banking — Full Stack Neobank
 
-A polished neobank-style mobile digital wallet built with Expo + Express. The
-app pairs a hand-built UI (welcome onboarding, balance card, send/receive,
-activity history, profile) with a real Stripe Checkout flow for adding funds.
+A polished neobank-style mobile wallet + admin panel. The app pairs a
+complete Expo UI with a real Stripe Checkout flow, an Express API, and a
+separate React admin dashboard. ALL transactions are clearly labeled as
+**simulated sandbox** — no real money transfers occur.
 
 ## Artifacts
 
-- `artifacts/mobile` — Expo (React Native) app titled **Pay Review**.
-  - Onboarding/welcome screen using the marketing graphic at
-    `assets/images/welcome.png`.
-  - Branded card surfaces use the square logo at `assets/images/logo.png`.
-  - App icon + splash use `assets/images/icon.png`.
-  - Tabs: Home, Send, Activity, Profile.
-  - Modal routes: `/add-funds`, `/payment-result`, `/transaction/[id]`.
-  - State: `contexts/WalletContext.tsx` persists balance + transactions to
-    AsyncStorage and seeds demo data.
-  - Networking: uses generated hooks from `@workspace/api-client-react`. The
-    API base URL is set in `app/_layout.tsx` from `EXPO_PUBLIC_DOMAIN`.
-- `artifacts/api-server` — Express API.
-  - `src/routes/payments.ts` creates Stripe Checkout Sessions and serves an
-    HTML return page that deep-links back to the mobile app.
-  - Reads `STRIPE_SECRET_KEY` from environment.
+### `artifacts/mobile` — Expo (React Native) app titled "Pay Review"
 
-## Stripe flow
+**Screens / Routes:**
+- `app/login.tsx` — Signup/Sign-in with name, email, password. Persists session via `AuthContext`.
+- `app/(tabs)/index.tsx` — Home dashboard: balance card, quick actions, services grid (Bitcoin/Loan/Tax/Bills), payment networks, beneficiaries, recent transactions, KYC banner.
+- `app/(tabs)/send.tsx` — 3-step send/request flow: pick network → pick contact → enter amount. Networks: Bank Transfer, Cash App, Chime, PayPal, Internal.
+- `app/(tabs)/activity.tsx` — Transaction history with filter and search.
+- `app/(tabs)/profile.tsx` — Editable profile (name/email/phone), KYC status, security toggles, sign-out, reset wallet.
+- `app/bitcoin.tsx` — Buy Bitcoin (simulated BTC purchase, market info tab).
+- `app/loan.tsx` — Personal loan application (3 steps: select/details/review), sandbox disbursement.
+- `app/tax.tsx` — Tax center: summary, documents, quick actions.
+- `app/kyc.tsx` — Multi-step KYC verification flow (5 steps).
+- `app/notifications.tsx` — Notification center (credit/debit/system/promo alerts).
+- `app/add-funds.tsx` — Stripe Checkout flow for adding funds.
+- `app/transaction/[id].tsx` — Transaction detail modal.
+- `app/payment-result.tsx` — Stripe return / deposit confirmation.
 
-1. Mobile screen `app/add-funds.tsx` calls `POST /api/payments/checkout` with
-   `{ amount, returnUrl }` (returnUrl built via `Linking.createURL`).
-2. Server creates a Stripe Checkout Session whose success/cancel URLs land on
-   `/api/payments/return`. That page redirects via `window.location.replace`
-   to the mobile deep link with `status` + `session_id` query params.
-3. Mobile uses `WebBrowser.openAuthSessionAsync(stripeUrl, returnUrl)`. When
-   the deep link fires, the browser sheet closes and the app polls
-   `GET /api/payments/session/:id` to confirm payment, then credits the wallet
-   and pushes `/payment-result`.
+**Contexts:**
+- `contexts/AuthContext.tsx` — User profile (name/email/phone/avatarColor/memberSince), AsyncStorage persistence, signIn/signOut/updateProfile.
+- `contexts/WalletContext.tsx` — Wallet balance (seed: $524,670.00), transactions, addFunds/sendMoney/requestMoney/payBill/buyBitcoin/resetWallet.
 
-`EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` is provided but unused in this flow
-(checkout is fully hosted by Stripe).
+**Transaction types:** send, receive, topup, bill, bitcoin, loan.
+
+### `artifacts/admin` — React + Vite admin panel
+
+Pages at `/admin/`:
+- **Dashboard** — User count, total balance, transaction count, KYC verified stats.
+- **Users** — Table with freeze/unfreeze, inline balance editing.
+- **Transactions** — All transactions with sandbox badges.
+- **Sandbox Credits** — Admin panel to trigger test deposits, logged per session.
+- **Notifications** — System alerts (credit/freeze/KYC/system).
+- **Audit Logs** — Immutable record of admin actions.
+
+### `artifacts/api-server` — Express API
+
+- `src/routes/payments.ts` — Stripe Checkout Sessions + return page deep-link.
+- Reads `STRIPE_SECRET_KEY` from environment.
+
+## Stripe Flow
+
+1. `app/add-funds.tsx` → `POST /api/payments/checkout` with `{ amount, returnUrl }`.
+2. Server creates Checkout Session; success/cancel → `/api/payments/return`.
+3. Return page redirects to mobile deep link with `status` + `session_id`.
+4. Mobile polls `GET /api/payments/session/:id`, credits wallet, pushes `/payment-result`.
+
+## Sandbox Design
+
+Every feature that involves money is clearly labeled:
+- Balance card: "PAY REVIEW BANKING • All transactions simulated • Not real money"
+- Send screen: "SIMULATED TRANSFERS — No real money moves" banner
+- Bitcoin: "SANDBOX SIMULATION — No real BTC purchased"
+- Loan: "SANDBOX — No real loan issued"
+- Tax: "SIMULATED DATA — Not real tax advice"
+- Admin: "SANDBOX MODE — All data is simulated" on every page
 
 ## Conventions
 
-- All colors live in `artifacts/mobile/constants/colors.ts` and are accessed
-  via `useColors()`. Palette: deep navy background `#050b1f`, primary blue
-  `#2a7fff`, accent gold `#f5b800`.
-- Inter font weights (400/500/600/700) preloaded in `app/_layout.tsx`.
-- Icons come from `@expo/vector-icons` (Feather set).
-- API contract is owned by `lib/api-spec/openapi.yaml`. After changes, run
-  `pnpm --filter @workspace/api-spec run codegen`.
+- Colors: `constants/colors.ts`, accessed via `useColors()`. Deep navy `#050b1f`, primary blue `#2a7fff`, accent gold `#f5b800`, success green `#34d399`.
+- Fonts: Inter 400/500/600/700, preloaded in `_layout.tsx`.
+- Icons: `@expo/vector-icons` (Feather set).
+- API contract: `lib/api-spec/openapi.yaml`. Run codegen after changes.
 
 ## Workflows
 
-- `artifacts/api-server: API Server` — Express dev server on port 8080
-  (proxied at `/api`).
-- `artifacts/mobile: expo` — Expo Go dev server on port 18115. React Compiler
-  is **disabled** in `app.json` to avoid slow startup that trips Replit's port
-  detection.
-
-## Open ends / future ideas
-
-- Persist transactions on the server instead of AsyncStorage.
-- Real authentication (currently demo-only with a hardcoded "John Doe").
-- Stripe webhook to credit the wallet server-side instead of polling.
+- `artifacts/admin: web` — Vite React admin panel on port 23744 (proxied at `/admin/`).
+- `artifacts/api-server: API Server` — Express on port 8080 (proxied at `/api`).
+- `artifacts/mobile: expo` — Expo Go on port 18115. React Compiler disabled in `app.json`.
+- `artifacts/mockup-sandbox: Component Preview Server` — Canvas mockup server.

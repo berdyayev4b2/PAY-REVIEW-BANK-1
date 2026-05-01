@@ -1,6 +1,181 @@
 import { Switch, Route, Router as WouterRouter, Link, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useEffect, createContext, useContext, type ReactNode } from "react";
+
+// ── Admin Auth ──────────────────────────────────────────────────────────────
+
+const TOKEN_KEY = "payreview_admin_token";
+
+interface AuthCtx {
+  token: string | null;
+  email: string | null;
+  login: (token: string, email: string) => void;
+  logout: () => void;
+}
+
+const AuthContext = createContext<AuthCtx>({ token: null, email: null, login: () => {}, logout: () => {} });
+
+function AuthProvider({ children }: { children: ReactNode }) {
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+  const [email, setEmail] = useState<string | null>(null);
+
+  // Verify token on mount
+  useEffect(() => {
+    if (!token) return;
+    fetch("/api/admin/auth/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    })
+      .then((r) => r.json())
+      .then((d: { ok?: boolean; email?: string; error?: string }) => {
+        if (d.ok && d.email) {
+          setEmail(d.email);
+        } else {
+          localStorage.removeItem(TOKEN_KEY);
+          setToken(null);
+        }
+      })
+      .catch(() => {
+        localStorage.removeItem(TOKEN_KEY);
+        setToken(null);
+      });
+  }, [token]);
+
+  const login = (t: string, e: string) => {
+    localStorage.setItem(TOKEN_KEY, t);
+    setToken(t);
+    setEmail(e);
+  };
+
+  const logout = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    setToken(null);
+    setEmail(null);
+  };
+
+  return <AuthContext.Provider value={{ token, email, login, logout }}>{children}</AuthContext.Provider>;
+}
+
+function useAdminAuth() { return useContext(AuthContext); }
+
+// ── Login Screen ────────────────────────────────────────────────────────────
+
+function LoginScreen() {
+  const { login } = useAdminAuth();
+  const [emailVal, setEmailVal] = useState("");
+  const [passVal, setPassVal] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: emailVal.trim(), password: passVal }),
+      });
+      const data = await res.json() as { ok?: boolean; token?: string; error?: string };
+      if (!res.ok || !data.ok || !data.token) {
+        setError(data.error ?? "Invalid credentials. Please try again.");
+        return;
+      }
+      login(data.token, emailVal.trim().toLowerCase());
+    } catch {
+      setError("Connection error. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="w-full max-w-sm space-y-8">
+        {/* Logo */}
+        <div className="text-center space-y-1">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-primary/10 border border-primary/30 mb-4">
+            <span className="text-2xl">🏦</span>
+          </div>
+          <h1 className="text-2xl font-bold text-foreground">Pay Review</h1>
+          <p className="text-sm text-muted-foreground font-semibold tracking-widest uppercase">Admin Panel</p>
+        </div>
+
+        {/* Card */}
+        <div className="bg-card border border-card-border rounded-2xl p-8 shadow-xl space-y-6">
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold text-foreground">Sign in</h2>
+            <p className="text-sm text-muted-foreground">Enter your admin credentials to continue</p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                Email address
+              </label>
+              <input
+                type="email"
+                autoComplete="email"
+                value={emailVal}
+                onChange={(e) => setEmailVal(e.target.value)}
+                placeholder="admin@example.com"
+                required
+                className="w-full px-4 py-3 rounded-xl border border-border bg-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showPass ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={passVal}
+                  onChange={(e) => setPassVal(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                  className="w-full px-4 py-3 pr-12 rounded-xl border border-border bg-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((p) => !p)}
+                  className="absolute inset-y-0 right-0 px-4 text-muted-foreground hover:text-foreground transition-colors text-xs font-semibold"
+                >
+                  {showPass ? "HIDE" : "SHOW"}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+                <span>⚠️</span>
+                <span>{error}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3 bg-primary text-primary-foreground rounded-xl font-bold text-sm hover:opacity-90 transition-opacity disabled:opacity-50 mt-2"
+            >
+              {loading ? "Signing in…" : "Sign in to Admin Panel"}
+            </button>
+          </form>
+        </div>
+
+        {/* Sandbox notice */}
+        <div className="text-center text-xs text-muted-foreground bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+          ⚠️ <strong>Sandbox environment</strong> — All data is simulated. No real transactions occur.
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const queryClient = new QueryClient();
 
@@ -96,6 +271,7 @@ const NAV = [
 
 function Sidebar() {
   const [location] = useLocation();
+  const { email, logout } = useAdminAuth();
   return (
     <aside className="w-60 shrink-0 h-screen sticky top-0 bg-sidebar flex flex-col">
       <div className="px-5 py-6 border-b border-sidebar-border">
@@ -118,8 +294,20 @@ function Sidebar() {
           </Link>
         ))}
       </nav>
-      <div className="px-5 py-4 border-t border-sidebar-border text-xs text-sidebar-foreground/50">
-        Pay Review Banking v1.0.0
+      <div className="px-4 py-4 border-t border-sidebar-border space-y-3">
+        {email && (
+          <div className="px-1">
+            <div className="text-xs text-sidebar-foreground/60 font-medium truncate">{email}</div>
+          </div>
+        )}
+        <button
+          onClick={logout}
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-red-400 transition-colors"
+        >
+          <span>🚪</span>
+          Sign out
+        </button>
+        <div className="text-xs text-sidebar-foreground/30 px-1">Pay Review Banking v1.0.0</div>
       </div>
     </aside>
   );
@@ -650,12 +838,22 @@ function Router() {
   );
 }
 
+function AuthGate() {
+  const { token } = useAdminAuth();
+  if (!token) return <LoginScreen />;
+  return (
+    <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+      <Router />
+    </WouterRouter>
+  );
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-        <Router />
-      </WouterRouter>
+      <AuthProvider>
+        <AuthGate />
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

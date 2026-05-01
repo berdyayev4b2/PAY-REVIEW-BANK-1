@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 
-export type TransactionType = "send" | "receive" | "topup" | "bill" | "bitcoin" | "loan";
+export type TransactionType = "send" | "receive" | "topup" | "bill" | "bitcoin" | "bitcoin_receive" | "loan";
 
 export interface Transaction {
   id: string;
@@ -19,6 +19,10 @@ export interface Transaction {
   category?: string;
   network?: string;
   createdAt: string;
+  /** BTC amount string, e.g. "0.00148200" — only on bitcoin/bitcoin_receive */
+  btcAmount?: string;
+  /** Destination wallet address — only on bitcoin sends */
+  walletAddress?: string;
 }
 
 export interface Contact {
@@ -29,7 +33,7 @@ export interface Contact {
   color: string;
 }
 
-const STORAGE_KEY = "payreview.wallet.v2";
+const STORAGE_KEY = "payreview.wallet.v3";
 const ONBOARDING_KEY = "payreview.onboarded.v1";
 
 const SEED_BALANCE = 52_467_000;
@@ -87,6 +91,18 @@ const SEED_TRANSACTIONS: Transaction[] = [
     counterparty: "Bitcoin Network",
     note: "BTC purchase 0.00074 BTC",
     category: "Bitcoin",
+    btcAmount: "0.00074000",
+    walletAddress: "1A1zP1eP5QGefi2DMPTfTL5SLmv7Divf1b",
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 120).toISOString(),
+  },
+  {
+    id: "tx-seed-7",
+    type: "bitcoin_receive",
+    amount: 0,
+    counterparty: "Bitcoin Network",
+    note: "BTC credited 0.00074 BTC",
+    category: "Bitcoin",
+    btcAmount: "0.00074000",
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 120).toISOString(),
   },
 ];
@@ -104,6 +120,7 @@ export const CONTACTS: Contact[] = [
 
 interface WalletState {
   balance: number;
+  btcSatoshis: number; // total simulated BTC holdings in satoshis
   transactions: Transaction[];
   hydrated: boolean;
 }
@@ -113,7 +130,7 @@ interface WalletContextValue extends WalletState {
   sendMoney: (contact: Contact, amount: number, note?: string, network?: string) => void;
   requestMoney: (contact: Contact, amount: number, note?: string) => void;
   payBill: (biller: string, amount: number) => void;
-  buyBitcoin: (amountCents: number, btcAmount: string) => void;
+  buyBitcoin: (amountCents: number, btcAmount: string, walletAddress: string) => void;
   resetWallet: () => Promise<void>;
   getTransaction: (id: string) => Transaction | undefined;
 }
@@ -124,9 +141,15 @@ function makeId(): string {
   return Date.now().toString() + Math.random().toString(36).slice(2, 9);
 }
 
+/** Convert BTC string like "0.00148200" to satoshis */
+function btcToSats(btc: string): number {
+  return Math.round(parseFloat(btc) * 1e8);
+}
+
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<WalletState>({
     balance: SEED_BALANCE,
+    btcSatoshis: btcToSats("0.00074000"), // seed BTC from seed tx
     transactions: SEED_TRANSACTIONS,
     hydrated: false,
   });
@@ -140,6 +163,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           const parsed = JSON.parse(raw) as Omit<WalletState, "hydrated">;
           setState({
             balance: parsed.balance ?? SEED_BALANCE,
+            btcSatoshis: parsed.btcSatoshis ?? btcToSats("0.00074000"),
             transactions: parsed.transactions ?? SEED_TRANSACTIONS,
             hydrated: true,
           });
@@ -157,22 +181,31 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (!state.hydrated) return;
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ balance: state.balance, transactions: state.transactions }),
+      JSON.stringify({ balance: state.balance, btcSatoshis: state.btcSatoshis, transactions: state.transactions }),
     ).catch(() => {});
-  }, [state.balance, state.transactions, state.hydrated]);
+  }, [state.balance, state.btcSatoshis, state.transactions, state.hydrated]);
 
-  const pushTransaction = useCallback(
-    (delta: number, tx: Omit<Transaction, "id" | "createdAt">) => {
+  const pushTransactions = useCallback(
+    (txs: Array<{ delta: number; tx: Omit<Transaction, "id" | "createdAt"> }>, btcDelta = 0) => {
+      const now = new Date().toISOString();
       setState((prev) => ({
         ...prev,
-        balance: prev.balance + delta,
+        balance: prev.balance + txs.reduce((s, t) => s + t.delta, 0),
+        btcSatoshis: prev.btcSatoshis + btcDelta,
         transactions: [
-          { ...tx, id: makeId(), createdAt: new Date().toISOString() },
+          ...txs.map(({ tx }) => ({ ...tx, id: makeId(), createdAt: now })),
           ...prev.transactions,
         ],
       }));
     },
     [],
+  );
+
+  const pushTransaction = useCallback(
+    (delta: number, tx: Omit<Transaction, "id" | "createdAt">) => {
+      pushTransactions([{ delta, tx }]);
+    },
+    [pushTransactions],
   );
 
   const addFunds = useCallback<WalletContextValue["addFunds"]>(
@@ -228,21 +261,50 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
 
   const buyBitcoin = useCallback<WalletContextValue["buyBitcoin"]>(
-    (amountCents, btcAmount) => {
-      pushTransaction(-amountCents, {
-        type: "bitcoin",
-        amount: -amountCents,
-        counterparty: "Bitcoin Network",
-        note: `BTC purchase ${btcAmount} BTC`,
-        category: "Bitcoin",
-      });
+    (amountCents, btcAmount, walletAddress) => {
+      const sats = btcToSats(btcAmount);
+      // Two transactions: USD debit + BTC credit (amount=0, tracked via btcSatoshis)
+      pushTransactions(
+        [
+          {
+            delta: -amountCents,
+            tx: {
+              type: "bitcoin",
+              amount: -amountCents,
+              counterparty: "Bitcoin Network",
+              note: `Sent ${btcAmount} BTC to ${walletAddress.slice(0, 8)}…${walletAddress.slice(-6)}`,
+              category: "Bitcoin",
+              btcAmount,
+              walletAddress,
+            },
+          },
+          {
+            delta: 0,
+            tx: {
+              type: "bitcoin_receive",
+              amount: 0,
+              counterparty: "Bitcoin Network",
+              note: `Received ${btcAmount} BTC — wallet credited`,
+              category: "Bitcoin",
+              btcAmount,
+              walletAddress,
+            },
+          },
+        ],
+        sats,
+      );
     },
-    [pushTransaction],
+    [pushTransactions],
   );
 
   const resetWallet = useCallback(async () => {
     await AsyncStorage.multiRemove([STORAGE_KEY, ONBOARDING_KEY]);
-    setState({ balance: SEED_BALANCE, transactions: SEED_TRANSACTIONS, hydrated: true });
+    setState({
+      balance: SEED_BALANCE,
+      btcSatoshis: btcToSats("0.00074000"),
+      transactions: SEED_TRANSACTIONS,
+      hydrated: true,
+    });
   }, []);
 
   const getTransaction = useCallback(

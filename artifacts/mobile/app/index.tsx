@@ -1,21 +1,14 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Redirect } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { ActivityIndicator, View } from "react-native";
 
 import colors from "@/constants/colors";
-import { ONBOARDING_STORAGE_KEY } from "@/contexts/WalletContext";
+import { useAuth } from "@/contexts/AuthContext";
 
 export default function Index() {
-  const [target, setTarget] = useState<string | null>(null);
+  const { user, hydrated } = useAuth();
 
-  useEffect(() => {
-    AsyncStorage.getItem(ONBOARDING_STORAGE_KEY)
-      .then((v) => setTarget(v === "1" ? "/(tabs)" : "/welcome"))
-      .catch(() => setTarget("/welcome"));
-  }, []);
-
-  if (!target) {
+  if (!hydrated) {
     return (
       <View
         style={{
@@ -30,5 +23,9 @@ export default function Index() {
     );
   }
 
-  return <Redirect href={target as "/welcome" | "/(tabs)"} />;
+  if (!user) {
+    return <Redirect href="/login" />;
+  }
+
+  return <Redirect href="/(tabs)" />;
 }

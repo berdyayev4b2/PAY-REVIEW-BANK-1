@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 
-export type TransactionType = "send" | "receive" | "topup" | "bill";
+export type TransactionType = "send" | "receive" | "topup" | "bill" | "bitcoin" | "loan";
 
 export interface Transaction {
   id: string;
@@ -17,6 +17,7 @@ export interface Transaction {
   counterparty: string;
   note?: string;
   category?: string;
+  network?: string;
   createdAt: string;
 }
 
@@ -28,10 +29,10 @@ export interface Contact {
   color: string;
 }
 
-const STORAGE_KEY = "payreview.wallet.v1";
+const STORAGE_KEY = "payreview.wallet.v2";
 const ONBOARDING_KEY = "payreview.onboarded.v1";
 
-const SEED_BALANCE = 24_530_45;
+const SEED_BALANCE = 52_467_000;
 
 const SEED_TRANSACTIONS: Transaction[] = [
   {
@@ -40,7 +41,7 @@ const SEED_TRANSACTIONS: Transaction[] = [
     amount: -125_000,
     counterparty: "Mark Anderson",
     note: "Office lease — May",
-    category: "Transfer",
+    category: "Bank Transfer",
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 4).toISOString(),
   },
   {
@@ -57,7 +58,7 @@ const SEED_TRANSACTIONS: Transaction[] = [
     type: "bill",
     amount: -5_000,
     counterparty: "Verizon Wireless",
-    note: "Mobile recharge",
+    note: "Mobile bill",
     category: "Bills",
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 50).toISOString(),
   },
@@ -67,17 +68,26 @@ const SEED_TRANSACTIONS: Transaction[] = [
     amount: -42_75,
     counterparty: "Sara Chen",
     note: "Dinner split",
-    category: "Friends",
+    category: "PayPal",
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 78).toISOString(),
   },
   {
     id: "tx-seed-5",
     type: "receive",
-    amount: 18_50,
+    amount: 18_500,
     counterparty: "Daniel Park",
-    note: "Coffee refund",
-    category: "Friends",
+    note: "Project payment",
+    category: "Cash App",
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 96).toISOString(),
+  },
+  {
+    id: "tx-seed-6",
+    type: "bitcoin",
+    amount: -75_000,
+    counterparty: "Bitcoin Network",
+    note: "BTC purchase 0.00074 BTC",
+    category: "Bitcoin",
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 120).toISOString(),
   },
 ];
 
@@ -100,10 +110,11 @@ interface WalletState {
 
 interface WalletContextValue extends WalletState {
   addFunds: (amount: number, note?: string) => void;
-  sendMoney: (contact: Contact, amount: number, note?: string) => void;
+  sendMoney: (contact: Contact, amount: number, note?: string, network?: string) => void;
   requestMoney: (contact: Contact, amount: number, note?: string) => void;
   payBill: (biller: string, amount: number) => void;
-  clear: () => Promise<void>;
+  buyBitcoin: (amountCents: number, btcAmount: string) => void;
+  resetWallet: () => Promise<void>;
   getTransaction: (id: string) => Transaction | undefined;
 }
 
@@ -135,25 +146,18 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           return;
         }
       } catch {
-        // fall through to seed
+        /* fall through */
       }
-      if (!cancelled) {
-        setState((s) => ({ ...s, hydrated: true }));
-      }
+      if (!cancelled) setState((s) => ({ ...s, hydrated: true }));
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
     if (!state.hydrated) return;
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({
-        balance: state.balance,
-        transactions: state.transactions,
-      }),
+      JSON.stringify({ balance: state.balance, transactions: state.transactions }),
     ).catch(() => {});
   }, [state.balance, state.transactions, state.hydrated]);
 
@@ -163,11 +167,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         balance: prev.balance + delta,
         transactions: [
-          {
-            ...tx,
-            id: makeId(),
-            createdAt: new Date().toISOString(),
-          },
+          { ...tx, id: makeId(), createdAt: new Date().toISOString() },
           ...prev.transactions,
         ],
       }));
@@ -180,7 +180,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       pushTransaction(amount, {
         type: "topup",
         amount,
-        counterparty: "Stripe top-up",
+        counterparty: "Stripe Deposit",
         note: note ?? "Card deposit",
         category: "Top-up",
       });
@@ -189,13 +189,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
 
   const sendMoney = useCallback<WalletContextValue["sendMoney"]>(
-    (contact, amount, note) => {
+    (contact, amount, note, network) => {
       pushTransaction(-amount, {
         type: "send",
         amount: -amount,
         counterparty: contact.name,
         note,
-        category: "Transfer",
+        category: network ?? "Transfer",
+        network,
       });
     },
     [pushTransaction],
@@ -208,7 +209,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         amount,
         counterparty: contact.name,
         note: note ?? "Payment request",
-        category: "Friends",
+        category: "Income",
       });
     },
     [pushTransaction],
@@ -226,13 +227,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     [pushTransaction],
   );
 
-  const clear = useCallback(async () => {
+  const buyBitcoin = useCallback<WalletContextValue["buyBitcoin"]>(
+    (amountCents, btcAmount) => {
+      pushTransaction(-amountCents, {
+        type: "bitcoin",
+        amount: -amountCents,
+        counterparty: "Bitcoin Network",
+        note: `BTC purchase ${btcAmount} BTC`,
+        category: "Bitcoin",
+      });
+    },
+    [pushTransaction],
+  );
+
+  const resetWallet = useCallback(async () => {
     await AsyncStorage.multiRemove([STORAGE_KEY, ONBOARDING_KEY]);
-    setState({
-      balance: SEED_BALANCE,
-      transactions: SEED_TRANSACTIONS,
-      hydrated: true,
-    });
+    setState({ balance: SEED_BALANCE, transactions: SEED_TRANSACTIONS, hydrated: true });
   }, []);
 
   const getTransaction = useCallback(
@@ -241,16 +251,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
 
   const value = useMemo<WalletContextValue>(
-    () => ({
-      ...state,
-      addFunds,
-      sendMoney,
-      requestMoney,
-      payBill,
-      clear,
-      getTransaction,
-    }),
-    [state, addFunds, sendMoney, requestMoney, payBill, clear, getTransaction],
+    () => ({ ...state, addFunds, sendMoney, requestMoney, payBill, buyBitcoin, resetWallet, getTransaction }),
+    [state, addFunds, sendMoney, requestMoney, payBill, buyBitcoin, resetWallet, getTransaction],
   );
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;

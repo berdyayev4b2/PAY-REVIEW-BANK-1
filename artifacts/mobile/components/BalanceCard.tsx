@@ -10,9 +10,10 @@ import { useColors } from "@/hooks/useColors";
 interface Props {
   balance: number;
   cardLast4?: string;
+  ownerName?: string;
 }
 
-export function BalanceCard({ balance, cardLast4 = "4242" }: Props) {
+export function BalanceCard({ balance, cardLast4 = "4242", ownerName }: Props) {
   const colors = useColors();
   const { whole, decimal } = formatBalance(balance);
 
@@ -25,11 +26,13 @@ export function BalanceCard({ balance, cardLast4 = "4242" }: Props) {
     >
       <View style={styles.headerRow}>
         <View style={styles.brandRow}>
-          <Image
-            source={require("../assets/images/logo.png")}
-            style={styles.brandLogo}
-            contentFit="contain"
-          />
+          <View style={styles.logoContainer}>
+            <Image
+              source={require("../assets/images/logo.png")}
+              style={styles.brandLogo}
+              contentFit="contain"
+            />
+          </View>
           <View>
             <Text style={styles.brand}>PAY REVIEW</Text>
             <Text style={styles.brandSub}>SECURE BANKING</Text>
@@ -55,7 +58,12 @@ export function BalanceCard({ balance, cardLast4 = "4242" }: Props) {
       </View>
 
       <View style={styles.footerRow}>
-        <Text style={styles.cardNum}>•••• •••• •••• {cardLast4}</Text>
+        <View>
+          {ownerName && (
+            <Text style={styles.ownerName}>{ownerName.toUpperCase()}</Text>
+          )}
+          <Text style={styles.cardNum}>•••• •••• •••• {cardLast4}</Text>
+        </View>
         <Text style={styles.cardNetwork}>VISA</Text>
       </View>
     </LinearGradient>
@@ -79,11 +87,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
+  logoContainer: {
+    width: 36,
+    height: 40,
+    backgroundColor: "#ffffff",
+    borderRadius: 10,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 4,
+  },
   brandLogo: {
     width: 32,
-    height: 32,
-    backgroundColor: "#ffffff",
-    borderRadius: 8,
+    height: 36,
   },
   brand: {
     color: "#ffffff",
@@ -114,9 +136,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: "Inter_600SemiBold",
   },
-  balanceWrap: {
-    marginTop: 18,
-  },
+  balanceWrap: { marginTop: 18 },
   label: {
     color: "rgba(232, 238, 252, 0.7)",
     fontSize: 12,
@@ -137,7 +157,7 @@ const styles = StyleSheet.create({
   },
   amount: {
     color: "#ffffff",
-    fontSize: 44,
+    fontSize: 42,
     fontFamily: "Inter_700Bold",
     letterSpacing: -1,
   },
@@ -163,6 +183,13 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     marginTop: 16,
+  },
+  ownerName: {
+    color: "rgba(232,238,252,0.9)",
+    fontSize: 10,
+    letterSpacing: 1.4,
+    fontFamily: "Inter_600SemiBold",
+    marginBottom: 2,
   },
   cardNum: {
     color: "rgba(232, 238, 252, 0.85)",

@@ -51,5 +51,3 @@ externalPort = 4200
 
 [userenv.shared]
 EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY = "pk_test_51TRYFrHyUvVxuuYrQAPHWq87jCbVfHnlqrxiMiIpJCQSkLKgkXub45oGBRh8vnkJIacf78p5nr3nxoReOtkpu29t00Ob1dIM8g"
-ADMIN_EMAIL = "reviewbusinesspay@gmail.com"
-ADMIN_PASSWORD = "Tobiakpoebi2003$"

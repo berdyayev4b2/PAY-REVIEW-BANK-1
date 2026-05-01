@@ -365,27 +365,90 @@ function Transactions() {
 }
 
 function SandboxCredits() {
-  const [log, setLog] = useState<{ time: string; user: string; amount: number; note: string }[]>([]);
+  const [log, setLog] = useState<{ time: string; user: string; amount: number; note: string; clients: number }[]>([]);
   const [userId, setUserId] = useState("u1");
   const [amount, setAmount] = useState("1000");
   const [note, setNote] = useState("Admin sandbox credit");
+  const [txType, setTxType] = useState<"credit" | "debit">("credit");
+  const [loading, setLoading] = useState(false);
+  const [wsClients, setWsClients] = useState<number | null>(null);
 
-  const trigger = () => {
-    const entry = { time: new Date().toISOString(), user: SEED_USERS.find((u) => u.id === userId)?.name ?? "Unknown", amount: Math.round(parseFloat(amount) * 100), note };
-    setLog((prev) => [entry, ...prev]);
+  // Poll connected WS clients
+  React.useEffect(() => {
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/events/status");
+        if (res.ok) {
+          const data = await res.json() as { clientCount: number };
+          setWsClients(data.clientCount);
+        }
+      } catch { /* ignore */ }
+    };
+    poll();
+    const id = setInterval(poll, 3000);
+    return () => clearInterval(id);
+  }, []);
+
+  const trigger = async () => {
+    const user = SEED_USERS.find((u) => u.id === userId);
+    const cents = Math.round(parseFloat(amount) * 100);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/events/broadcast", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: txType,
+          amount: cents,
+          counterparty: user?.name ?? "Unknown",
+          network: "Admin Panel",
+        }),
+      });
+      const data = await res.json() as { ok?: boolean; clientCount?: number };
+      const entry = {
+        time: new Date().toISOString(),
+        user: user?.name ?? "Unknown",
+        amount: cents,
+        note,
+        clients: data.clientCount ?? 0,
+      };
+      setLog((prev) => [entry, ...prev]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Sandbox Credits</h1>
-        <p className="text-sm text-muted-foreground mt-1">Trigger simulated test deposits for users</p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Sandbox Credits</h1>
+          <p className="text-sm text-muted-foreground mt-1">Trigger real-time WebSocket events to connected mobile clients</p>
+        </div>
+        <div className={`flex items-center gap-2 px-3 py-2 rounded-full border text-xs font-semibold ${wsClients !== null && wsClients > 0 ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-gray-200 bg-gray-50 text-gray-500"}`}>
+          <span className={`w-2 h-2 rounded-full ${wsClients !== null && wsClients > 0 ? "bg-emerald-500 animate-pulse" : "bg-gray-400"}`} />
+          {wsClients === null ? "Checking…" : `${wsClients} mobile client${wsClients !== 1 ? "s" : ""} connected`}
+        </div>
       </div>
       <SandboxBanner />
 
       <div className="bg-card border border-card-border rounded-xl p-6 max-w-lg space-y-4">
-        <h2 className="font-bold text-foreground">Trigger Test Deposit</h2>
+        <h2 className="font-bold text-foreground">Trigger Event Broadcast</h2>
         <div className="space-y-3">
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground uppercase">Event Type</label>
+            <div className="mt-1 flex rounded-lg border border-border overflow-hidden">
+              {(["credit", "debit"] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTxType(t)}
+                  className={`flex-1 py-2 text-sm font-semibold transition-colors ${txType === t ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:bg-muted"}`}
+                >
+                  {t === "credit" ? "💰 Credit" : "💸 Debit"}
+                </button>
+              ))}
+            </div>
+          </div>
           <div>
             <label className="text-xs font-semibold text-muted-foreground uppercase">User</label>
             <select
@@ -420,26 +483,38 @@ function SandboxCredits() {
           </div>
           <button
             onClick={trigger}
-            className="w-full py-2.5 bg-primary text-primary-foreground rounded-lg font-semibold hover:opacity-90 transition-opacity"
+            disabled={loading}
+            className="w-full py-2.5 bg-primary text-primary-foreground rounded-lg font-semibold hover:opacity-90 transition-opacity disabled:opacity-50"
           >
-            Trigger Sandbox Credit
+            {loading ? "Broadcasting…" : `Broadcast ${txType === "credit" ? "Credit" : "Debit"} to All Clients`}
           </button>
         </div>
-        <div className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          ⚠️ This simulates a deposit and records it as type: "credit", mode: "sandbox", status: "simulated". No real money moves.
+        <div className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 space-y-1">
+          <div className="font-bold">Payload sent to mobile app via WebSocket:</div>
+          <pre className="font-mono">{`{
+  "type": "${txType}",
+  "amount": ${Math.round(parseFloat(amount || "0") * 100)},
+  "counterparty": "${SEED_USERS.find((u) => u.id === userId)?.name}",
+  "network": "Admin Panel",
+  "mode": "sandbox",
+  "status": "simulated"
+}`}</pre>
         </div>
       </div>
 
       {log.length > 0 && (
         <div className="bg-card border border-card-border rounded-xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-border font-semibold text-sm">Triggered Credits (this session)</div>
+          <div className="px-4 py-3 border-b border-border font-semibold text-sm flex items-center justify-between">
+            <span>Broadcast Log (this session)</span>
+            <Badge label={`${log.length} sent`} variant="green" />
+          </div>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-muted-foreground text-xs uppercase tracking-wide">
                 <th className="px-4 py-2 text-left">User</th>
+                <th className="px-4 py-2 text-left">Type</th>
                 <th className="px-4 py-2 text-left">Amount</th>
-                <th className="px-4 py-2 text-left">Note</th>
-                <th className="px-4 py-2 text-left">Mode</th>
+                <th className="px-4 py-2 text-left">Clients Reached</th>
                 <th className="px-4 py-2 text-left">Time</th>
               </tr>
             </thead>
@@ -447,9 +522,9 @@ function SandboxCredits() {
               {log.map((entry, i) => (
                 <tr key={i} className="border-b border-border last:border-0">
                   <td className="px-4 py-2 font-medium">{entry.user}</td>
-                  <td className="px-4 py-2 text-emerald-600 font-bold font-mono">{fmtCents(entry.amount)}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{entry.note}</td>
                   <td className="px-4 py-2"><Badge label="SANDBOX" variant="yellow" /></td>
+                  <td className="px-4 py-2 text-emerald-600 font-bold font-mono">{fmtCents(entry.amount)}</td>
+                  <td className="px-4 py-2 text-center font-bold text-primary">{entry.clients}</td>
                   <td className="px-4 py-2 text-muted-foreground text-xs">{fmtDate(entry.time)}</td>
                 </tr>
               ))}

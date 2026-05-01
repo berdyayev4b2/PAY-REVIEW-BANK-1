@@ -16,6 +16,7 @@ import { QuickActions, type QuickActionKey } from "@/components/QuickActions";
 import { TransactionRow } from "@/components/TransactionRow";
 import { getGreeting, getInitials, useAuth } from "@/contexts/AuthContext";
 import { CONTACTS, useWallet } from "@/contexts/WalletContext";
+import { useNotifications } from "@/contexts/NotificationsContext";
 import { useColors } from "@/hooks/useColors";
 
 const SERVICES = [
@@ -30,6 +31,7 @@ export default function Home() {
   const { balance, transactions } = useWallet();
   const { user } = useAuth();
 
+  const { unseenCount, connected } = useNotifications();
   const greeting = getGreeting();
   const name = user?.name ?? "User";
   const initials = getInitials(name);
@@ -69,7 +71,16 @@ export default function Home() {
               style={[styles.iconBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
             >
               <Feather name="bell" size={18} color={colors.foreground} />
-              <View style={[styles.dot, { backgroundColor: colors.accent }]} />
+              {unseenCount > 0 && (
+                <View style={[styles.badge, { backgroundColor: colors.destructive }]}>
+                  <Text style={styles.badgeText}>
+                    {unseenCount > 9 ? "9+" : String(unseenCount)}
+                  </Text>
+                </View>
+              )}
+              {unseenCount === 0 && connected && (
+                <View style={[styles.dot, { backgroundColor: colors.success }]} />
+              )}
             </Pressable>
           </View>
         </View>
@@ -231,8 +242,15 @@ const styles = StyleSheet.create({
   },
   dot: {
     width: 8, height: 8, borderRadius: 999,
-    position: "absolute", top: 8, right: 9,
+    position: "absolute", top: 6, right: 6,
   },
+  badge: {
+    position: "absolute", top: 4, right: 4,
+    minWidth: 16, height: 16, borderRadius: 999,
+    alignItems: "center", justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  badgeText: { color: "#fff", fontSize: 9, fontFamily: "Inter_700Bold" },
   content: { paddingHorizontal: 20, paddingBottom: 40, gap: 24 },
   section: { gap: 12 },
   sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },

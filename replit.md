@@ -27,6 +27,10 @@ separate React admin dashboard. ALL transactions are clearly labeled as
 **Contexts:**
 - `contexts/AuthContext.tsx` — User profile (name/email/phone/avatarColor/memberSince), AsyncStorage persistence, signIn/signOut/updateProfile.
 - `contexts/WalletContext.tsx` — Wallet balance (seed: $524,670.00), transactions, addFunds/sendMoney/requestMoney/payBill/buyBitcoin/resetWallet.
+- `contexts/NotificationsContext.tsx` — WebSocket client connecting to `wss://{domain}/api/ws`. Handles credit/debit/system events, exponential backoff reconnect (3s→30s), AppState foreground/background lifecycle, unseenCount badge, and banner trigger.
+
+**Components:**
+- `components/InAppNotification.tsx` — Floating animated slide-down banner for real-time WS push notifications. Auto-dismisses after 4 s. Shows sandbox pill badge.
 
 **Transaction types:** send, receive, topup, bill, bitcoin, loan.
 
@@ -36,13 +40,16 @@ Pages at `/admin/`:
 - **Dashboard** — User count, total balance, transaction count, KYC verified stats.
 - **Users** — Table with freeze/unfreeze, inline balance editing.
 - **Transactions** — All transactions with sandbox badges.
-- **Sandbox Credits** — Admin panel to trigger test deposits, logged per session.
+- **Sandbox Credits** — Broadcast real-time credit/debit events to all connected mobile WS clients. Shows live client count (polled every 3 s). Logs sent broadcasts with client count reached.
 - **Notifications** — System alerts (credit/freeze/KYC/system).
 - **Audit Logs** — Immutable record of admin actions.
 
 ### `artifacts/api-server` — Express API
 
 - `src/routes/payments.ts` — Stripe Checkout Sessions + return page deep-link.
+- `src/routes/events.ts` — `POST /api/events/broadcast` (send WS event to all clients), `GET /api/events/status` (live client count).
+- `src/ws/index.ts` — WebSocket manager: broadcast, heartbeat ping every 30 s, auto-cleanup disconnected clients.
+- HTTP server wraps Express; `attachWebSocketServer` upgrades `/api/ws` connections.
 - Reads `STRIPE_SECRET_KEY` from environment.
 
 ## Stripe Flow

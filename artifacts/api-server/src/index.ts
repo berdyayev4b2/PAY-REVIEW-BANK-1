@@ -1,6 +1,6 @@
 import http from "http";
 import app from "./app";
-import { attachWebSocketServer } from "./ws/index";
+import { attachWebSocketServer, startBtcPoller } from "./ws/index";
 import { logger } from "./lib/logger";
 
 const rawPort = process.env["PORT"];
@@ -20,6 +20,7 @@ if (Number.isNaN(port) || port <= 0) {
 const server = http.createServer(app);
 
 attachWebSocketServer(server);
+startBtcPoller();
 
 server.listen(port, () => {
   logger.info({ port }, "Server listening");

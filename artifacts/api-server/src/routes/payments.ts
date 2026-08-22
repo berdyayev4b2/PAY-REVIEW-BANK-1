@@ -10,7 +10,7 @@ if (!stripeSecretKey) {
 }
 
 const stripe = new Stripe(stripeSecretKey, {
-  apiVersion: "2025-09-30.clover",
+  apiVersion: "2026-04-22.dahlia",
 });
 
 function originForRequest(req: { headers: Record<string, unknown> }): string {
@@ -66,10 +66,10 @@ router.post("/payments/checkout", async (req, res) => {
       throw new Error("Stripe did not return a checkout URL");
     }
 
-    res.json({ url: session.url, sessionId: session.id });
+    return res.json({ url: session.url, sessionId: session.id });
   } catch (err) {
     req.log.error({ err }, "Failed to create checkout session");
-    res.status(500).json({ error: "Failed to create checkout session" });
+    return res.status(500).json({ error: "Failed to create checkout session" });
   }
 });
 
